@@ -1,0 +1,127 @@
+name: Build GOJO APK
+on:
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/app/gojosatoru/assistant app/src/main/assets
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = 'gojo'
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'app.gojosatoru.assistant'
+            compileSdk 35
+            defaultConfig {
+              applicationId 'app.gojosatoru.assistant'
+              minSdk 29
+              targetSdk 34
+              versionCode 1
+              versionName '0.1'
+            }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="GOJO SATORU" android:allowBackup="false"
+                android:theme="@android:style/Theme.Material.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/app/gojosatoru/assistant/MainActivity.java <<'EOF'
+          package app.gojosatoru.assistant;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          public class MainActivity extends Activity {
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          EOF
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!doctype html><html lang="bn"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+          *{box-sizing:border-box}
+          body{margin:0;background:#080b14;color:#eef4ff;font:16px sans-serif;height:100vh;display:flex;flex-direction:column}
+          main{flex:1;overflow:auto;padding:16px}
+          nav{display:flex;border-top:1px solid #223}
+          nav button{flex:1;border-radius:0;background:none;padding:14px 2px}
+          nav .on{color:#4cc9ff}
+          button{background:#16213a;color:#eef4ff;border:0;border-radius:10px;padding:10px 14px;font-size:15px}
+          input{width:100%;padding:12px;border-radius:10px;border:1px solid #2a3a60;background:#0e1424;color:#fff;font-size:16px}
+          .c{background:#101729;border-radius:12px;padding:12px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+          .me{background:#173058;margin-left:40px}
+          .core{width:120px;height:120px;margin:10px auto;border-radius:50%;border:3px solid #4cc9ff;box-shadow:0 0 30px #2a7fff;display:flex;align-items:center;justify-content:center;font-size:56px}
+          .row{display:flex;gap:8px;margin:8px 0}
+          </style></head><body><main id="m"></main><nav id="n"></nav>
+          <script>
+          const KEY='gojo1';
+          let d={name:'',tasks:[],mem:[],chat:[]};
+          try{d=Object.assign(d,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+          const save=()=>localStorage.setItem(KEY,JSON.stringify(d));
+          const m=document.getElementById('m'),n=document.getElementById('n');
+          let tab=0;
+          function el(t,text,cls,p=m){const e=document.createElement(t);if(text)e.textContent=text;if(cls)e.className=cls;p.appendChild(e);return e}
+          function btn(text,fn,p){const b=el('button',text,'',p);b.onclick=fn;return b}
+          function form(hint,label,fn){const r=el('div','','row');const i=el('input','','',r);i.placeholder=hint;
+            const go=()=>{const v=i.value.trim();if(v){fn(v);save();draw()}};
+            i.onkeydown=e=>{if(e.key==='Enter')go()};btn(label,go,r)}
+          function list(arr,isTask){arr.forEach((x,i)=>{const c=el('div',(x.done?'✅ ':'')+x.text,'c');const r=el('div','','row',c);
+            if(isTask)btn(x.done?'আবার খুলুন':'শেষ হয়েছে',()=>{x.done=!x.done;save();draw()},r);
+            btn('মুছুন',()=>{arr.splice(i,1);save();draw()},r)});
+            if(!arr.length)el('div','এখনো কিছু নেই।','c')}
+          function reply(t){let x;
+            if(x=t.match(/^কাজ\s*[:ঃ]\s*(.+)/)){d.tasks.push({text:x[1]});return 'কাজটা যোগ করলাম।'}
+            if(x=t.match(/^মনে রাখো\s*[:ঃ]\s*(.+)/)){d.mem.push({text:x[1]});return 'মনে রাখলাম।'}
+            if(t.includes('সময়'))return new Date().toLocaleString('bn-BD');
+            if(t.includes('কাজ'))return d.tasks.filter(a=>!a.done).map(a=>'• '+a.text).join('\n')||'কোনো কাজ বাকি নেই।';
+            return 'AI মডেল এখনো যুক্ত হয়নি। লিখুন: "কাজ: ...", "মনে রাখো: ...", "সময়" বা "কাজ"।'}
+          const tabs=[
+          ['হোম',()=>{el('div','∞','core');const h=new Date().getHours();
+            el('h2',(h<12?'সুপ্রভাত':h<17?'শুভ দুপুর':h<20?'শুভ সন্ধ্যা':'শুভ রাত্রি')+(d.name?', '+d.name:''));
+            el('div','বাকি কাজ: '+d.tasks.filter(a=>!a.done).length+'\nঅফলাইন সংস্করণ। কোনো সার্ভিস যুক্ত নেই।','c')}],
+          ['চ্যাট',()=>{d.chat.forEach(c=>el('div',c.t,'c'+(c.me?' me':'')));
+            form('মেসেজ লিখুন','পাঠান',v=>{d.chat.push({me:1,t:v});d.chat.push({t:reply(v)})});m.scrollTop=m.scrollHeight}],
+          ['কাজ',()=>{form('নতুন কাজ','যোগ',v=>d.tasks.push({text:v}));list(d.tasks,true)}],
+          ['মেমরি',()=>{form('যা মনে রাখতে হবে','রাখুন',v=>d.mem.push({text:v}));list(d.mem)}],
+          ['সেটিংস',()=>{form(d.name||'আপনার নাম','সেভ',v=>d.name=v);
+            let armed=false;const b=btn('সব ডেটা মুছুন',()=>{if(!armed){armed=true;b.textContent='নিশ্চিত? আবার চাপুন';return}
+              d={name:'',tasks:[],mem:[],chat:[]};save();draw()},m)}]];
+          function draw(){m.innerHTML='';n.innerHTML='';tabs.forEach((t,i)=>{const b=btn(t[0],()=>{tab=i;draw()},n);if(i===tab)b.className='on'});tabs[tab][1]()}
+          draw();
+          </script></body></html>
+          EOF
+      - name: Build
+        run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gojo-satoru-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
